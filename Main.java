@@ -321,10 +321,12 @@ public class Main {
         String state = sc.nextLine().trim();
         System.out.print("Pincode     : ");
         String pincode = sc.nextLine().trim();
+        System.out.print("Phone       : ");
+        String phone = sc.nextLine().trim();
 
-        Address address = new Address(name, door, street, city, state, pincode);
+        Address address = new Address(name, door, street, city, state, pincode, phone);
         if (!address.isValid()) {
-            System.out.println("Please provide all required address fields.");
+            System.out.println("Please provide all required address fields, a 6-digit pincode, and a valid 10-digit mobile number.");
             return;
         }
 
@@ -411,7 +413,7 @@ public class Main {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(new URI(url));
             } else {
-                Runtime.getRuntime().exec("rundll32 url.dll,FileProtocolHandler " + url);
+                new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start();
             }
         } catch (Exception e) {
             System.out.println("Could not automatically open browser. Please open: " + url + " manually.");
@@ -595,21 +597,29 @@ public class Main {
                     Product p = findProductById(productId);
                     if (p != null) {
                         message = cart.addProduct(p, quantity);
-                        success = !message.contains("Cannot") && !message.contains("Sorry");
+                        success = !message.startsWith("Cannot")
+                                && !message.startsWith("Sorry")
+                                && !message.startsWith("Invalid")
+                                && !message.startsWith("Please");
                     } else {
                         message = "Product not found.";
                         success = false;
                     }
                 } else if ("increase".equalsIgnoreCase(action)) {
                     message = cart.increaseQuantity(productId);
-                    success = !message.contains("Cannot");
+                    success = !message.startsWith("Cannot") && !message.startsWith("Item not found");
                 } else if ("decrease".equalsIgnoreCase(action)) {
                     message = cart.decreaseQuantity(productId);
+                    success = !message.startsWith("Item not found");
                 } else if ("remove".equalsIgnoreCase(action)) {
                     message = cart.removeProduct(productId);
+                    success = !message.equals("Product was not found in cart.");
                 } else if ("clear".equalsIgnoreCase(action)) {
                     cart.clear();
                     message = "Cart cleared.";
+                } else {
+                    message = "Unknown cart action.";
+                    success = false;
                 }
 
                 String json = String.format("{\"success\":%b,\"message\":%s,\"cart\":%s}",
@@ -649,31 +659,37 @@ public class Main {
             }
 
             // Extract address
-            String fullName = data.getOrDefault("fullName", "Valued Customer");
-            String door = data.getOrDefault("doorNumber", "101");
-            String street = data.getOrDefault("street", "Main Road");
-            String city = data.getOrDefault("city", "City");
-            String state = data.getOrDefault("state", "State");
-            String pincode = data.getOrDefault("pincode", "600001");
+            String fullName = data.getOrDefault("fullName", "");
+            String door = data.getOrDefault("doorNumber", "");
+            String street = data.getOrDefault("street", "");
+            String city = data.getOrDefault("city", "");
+            String state = data.getOrDefault("state", "");
+            String pincode = data.getOrDefault("pincode", "");
+            String phone = data.getOrDefault("phone", "");
 
-            Address address = new Address(fullName, door, street, city, state, pincode);
+            Address address = new Address(fullName, door, street, city, state, pincode, phone);
+            if (!address.isValid()) {
+                sendJsonResponse(exchange, 400,
+                        "{\"success\":false,\"message\":\"Enter all address fields, a 6-digit pincode, and a valid 10-digit mobile number.\"}");
+                return;
+            }
 
             // Extract payment
-            String paymentType = data.getOrDefault("paymentType", "UPI").toUpperCase();
+            String paymentType = data.getOrDefault("paymentType", "").toUpperCase();
             double total = cart.getTotal();
             Payment payment;
 
-            if (paymentType.contains("CARD")) {
-                String cardNum = data.getOrDefault("cardNumber", "4111111111111234");
-                String cardHolder = data.getOrDefault("cardHolder", fullName);
-                String expiry = data.getOrDefault("expiry", "12/28");
-                String cvv = data.getOrDefault("cvv", "123");
-                payment = new CardPayment(total, cardNum, cardHolder, expiry, cvv);
-            } else if (paymentType.contains("COD") || paymentType.contains("CASH")) {
+            if ("CARD".equals(paymentType)) {
+                payment = new CardPayment(total, "4111111111111111", "ShopWise Demo", "12/30", "123");
+            } else if ("COD".equals(paymentType) || "CASH".equals(paymentType)) {
                 payment = new CashOnDelivery(total);
-            } else {
+            } else if ("UPI".equals(paymentType)) {
                 String upiId = data.getOrDefault("upiId", "customer@upi");
                 payment = new UPIPayment(total, upiId);
+            } else {
+                sendJsonResponse(exchange, 400,
+                        "{\"success\":false,\"message\":\"Choose Card, Cash on Delivery, or UPI.\"}");
+                return;
             }
 
             boolean payOk = payment.processPayment();
@@ -720,7 +736,7 @@ public class Main {
                   .append("}");
                 if (i < orderItems.size() - 1) sb.append(",");
             }
-            sb.append("]}");
+            sb.append("],\"cart\":").append(cartToJson(cart)).append("}");
 
             sendJsonResponse(exchange, 200, sb.toString());
         }

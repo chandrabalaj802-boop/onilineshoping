@@ -106,6 +106,7 @@ public class Order {
             System.out.println("   " + deliveryAddress.getFullName());
             System.out.printf("   %s, %s%n", deliveryAddress.getDoorNumber(), deliveryAddress.getStreet());
             System.out.printf("   %s, %s - %s%n", deliveryAddress.getCity(), deliveryAddress.getState(), deliveryAddress.getPincode());
+            System.out.println("   Phone: " + deliveryAddress.getPhone());
         } else {
             System.out.println("   N/A");
         }

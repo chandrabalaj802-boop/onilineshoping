@@ -12,6 +12,7 @@
 const state = {
     products: [],
     cart: [], // items: { product, quantity }
+    cartSummary: null,
     activeCategory: 'all',
     searchQuery: '',
     sortBy: 'featured',
@@ -155,6 +156,18 @@ const FALLBACK_CATALOG = [
 document.addEventListener('DOMContentLoaded', async () => {
     initEventListeners();
     await loadProducts();
+    if (state.isBackendOnline) {
+        try {
+            const cart = await fetch('/api/cart');
+            if (!cart.ok) {
+                throw new Error(`Cart request failed with status ${cart.status}.`);
+            }
+            applyCartState(await cart.json());
+        } catch (error) {
+            console.error('Could not load cart from Java backend:', error);
+            showToast('Could not load your cart from the Java server.', 'error');
+        }
+    }
     renderProducts();
     updateCartUI();
 });
@@ -183,6 +196,23 @@ async function loadProducts() {
 // =============================================================================
 
 function initEventListeners() {
+    // Home search bar -> existing shopping assistant
+    const homeSearchForm = document.getElementById('home-search-form');
+    if (homeSearchForm) {
+        homeSearchForm.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const product = document.getElementById('global-search-input').value.trim();
+            const budget = document.getElementById('home-budget-input').value.trim();
+
+            document.getElementById('assistant-product-query').value = product;
+            document.getElementById('assistant-budget').value = budget;
+            document.querySelectorAll('.decision-card').forEach(card => card.classList.remove('active'));
+
+            runAssistant();
+            document.getElementById('assistant-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    }
+
     // Categories
     document.querySelectorAll('.category-card').forEach(card => {
         card.addEventListener('click', () => {
@@ -283,9 +313,17 @@ function initEventListeners() {
     cartOverlay.addEventListener('click', () => toggleCart(false));
 
     // Clear Cart
-    document.getElementById('btn-clear-cart').addEventListener('click', () => {
+    document.getElementById('btn-clear-cart').addEventListener('click', async () => {
         if (state.cart.length === 0) return;
+        if (state.isBackendOnline) {
+            const result = await postCartAction('clear');
+            if (result && result.success) {
+                showToast(result.message, 'info');
+            }
+            return;
+        }
         state.cart = [];
+        state.cartSummary = null;
         updateCartUI();
         showToast('Shopping cart cleared.', 'info');
     });
@@ -479,7 +517,7 @@ function addFromModal(productId) {
 
 async function runAssistant() {
     const budgetVal = parseFloat(document.getElementById('assistant-budget').value) || 0;
-    const categoryVal = document.getElementById('assistant-category').value.trim();
+    const productQueryVal = document.getElementById('assistant-product-query').value.trim();
     const purposeVal = document.getElementById('assistant-purpose').value.trim();
     const prefVal = document.getElementById('assistant-preference').value.trim();
 
@@ -493,7 +531,7 @@ async function runAssistant() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     budget: budgetVal,
-                    category: categoryVal,
+                    category: productQueryVal,
                     purpose: purposeVal,
                     preference: prefVal
                 })
@@ -508,21 +546,50 @@ async function runAssistant() {
 
     // Fallback Client AI Rule Engine (Exact mirror of Java ShoppingAssistant)
     if (!recommendations || recommendations.length === 0) {
-        recommendations = runLocalAssistant(budgetVal, categoryVal, purposeVal, prefVal);
+        recommendations = runLocalAssistant(budgetVal, productQueryVal, purposeVal, prefVal);
     }
 
     renderRecommendations(recommendations);
 }
 
 // Local AI Rule Engine (Mirroring Java ShoppingAssistant.java)
-function runLocalAssistant(budget, category, purpose, preference) {
-    const targetCat = category ? category.toLowerCase() : '';
+function normalizeAssistantSearchToken(token) {
+    const word = token.toLowerCase();
+    if (word.length > 4 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
+    if (word.length > 4 && /(ches|shes|xes|zes|sses)$/.test(word)) return word.slice(0, -2);
+    if (word.length > 3 && word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+    return word;
+}
+
+function assistantSearchTokens(text) {
+    return text.toLowerCase().trim().split(/[^a-z0-9]+/)
+        .filter(Boolean)
+        .map(normalizeAssistantSearchToken);
+}
+
+function runLocalAssistant(budget, productQuery, purpose, preference) {
+    const searchText = productQuery ? productQuery.trim() : '';
+    const queryTokens = assistantSearchTokens(searchText);
+    const searchAll = queryTokens.length === 0 || searchText.toLowerCase() === 'all';
+    const categoryProduct = !searchAll && state.products.find(product =>
+        assistantSearchTokens(product.category).join(' ') === queryTokens.join(' ')
+    );
+    const targetCat = categoryProduct ? categoryProduct.category.toLowerCase() : '';
     const targetPurpose = purpose ? purpose.toLowerCase() : '';
     const targetPref = preference ? preference.toLowerCase() : '';
 
+    const matchingProducts = searchAll ? state.products : state.products.filter(product => {
+        const productTokens = assistantSearchTokens([
+            product.name,
+            product.category,
+            product.purposeTags,
+            product.preferenceTags
+        ].join(' '));
+        return queryTokens.every(token => productTokens.includes(token));
+    });
     const results = [];
 
-    state.products.forEach(product => {
+    matchingProducts.forEach(product => {
         let score = 0;
 
         // 1. Budget Match (up to 30 pts)
@@ -615,7 +682,7 @@ function runLocalAssistant(budget, category, purpose, preference) {
         // 6. Better Value Alternative Detection
         let alternative = null;
         let savings = 0;
-        state.products.forEach(p => {
+        matchingProducts.forEach(p => {
             if (p.id !== product.id && p.category.toLowerCase() === product.category.toLowerCase() && p.stock > 0) {
                 if (p.price < product.price) {
                     if (!alternative || p.price < alternative.price) {
@@ -642,16 +709,56 @@ function runLocalAssistant(budget, category, purpose, preference) {
     return results;
 }
 
+function updateHomeDecisionCards(recs) {
+    const cards = {
+        buy: document.querySelector('.decision-buy'),
+        wait: document.querySelector('.decision-wait'),
+        dontBuy: document.querySelector('.decision-dont-buy')
+    };
+
+    document.querySelectorAll('.decision-card').forEach(card => card.classList.remove('active'));
+    if (!recs || recs.length === 0) {
+        cards.buy.querySelector('p').textContent = 'No strong matches found.';
+        cards.wait.querySelector('p').textContent = 'Try a broader budget or search.';
+        cards.dontBuy.querySelector('p').textContent = 'Not enough matching products.';
+        return;
+    }
+
+    const buy = recs.filter(r => r.matchScore >= 80)[0];
+    const wait = recs.find(r => r.matchScore >= 50 && r.matchScore < 80);
+    const dontBuy = recs.filter(r => r.matchScore < 50)[0];
+
+    if (buy) {
+        cards.buy.classList.add('active');
+        cards.buy.querySelector('p').textContent = `${buy.product.name} - ${buy.matchScore}% match`;
+    } else {
+        cards.buy.querySelector('p').textContent = 'Strong match with your needs and budget.';
+    }
+
+    if (wait) {
+        cards.wait.querySelector('p').textContent = `${wait.product.name} - ${wait.matchScore}% match`;
+    } else {
+        cards.wait.querySelector('p').textContent = 'A good option, but compare before deciding.';
+    }
+
+    if (dontBuy) {
+        cards.dontBuy.querySelector('p').textContent = `${dontBuy.product.name} - ${dontBuy.matchScore}% match`;
+    } else {
+        cards.dontBuy.querySelector('p').textContent = 'Low match or significantly over budget.';
+    }
+}
+
 // Render Recommendations in UI
 function renderRecommendations(recs) {
     const list = document.getElementById('recommendations-list');
     list.innerHTML = '';
+    updateHomeDecisionCards(recs);
 
     if (!recs || recs.length === 0) {
         list.innerHTML = `
             <div class="empty-state-card">
                 <div class="empty-icon">⚠️</div>
-                <h4>No matching products found</h4>
+                <h4>No products found</h4>
                 <p>Try broadening your budget or clearing preferences to explore more items.</p>
             </div>
         `;
@@ -743,7 +850,73 @@ function renderRecommendations(recs) {
 // 7 & 8. SHOPPING CART & STOCK VALIDATION
 // =============================================================================
 
-function addToCart(productId, quantity = 1) {
+function applyCartState(cart) {
+    if (!cart || !Array.isArray(cart.items)) {
+        throw new Error('Java cart response has an invalid items list.');
+    }
+    const summary = {
+        subtotal: Number(cart.subtotal),
+        deliveryFee: Number(cart.deliveryFee),
+        total: Number(cart.total)
+    };
+    if (!Object.values(summary).every(Number.isFinite)) {
+        throw new Error('Java cart response has invalid totals.');
+    }
+
+    state.cart = cart.items.map(item => {
+        if (!item || !item.product || !Number.isFinite(Number(item.quantity))) {
+            throw new Error('Java cart response contains an invalid item.');
+        }
+        return { product: item.product, quantity: Number(item.quantity) };
+    });
+    state.cartSummary = summary;
+    updateCartUI();
+}
+
+async function postCartAction(action, productId, quantity) {
+    try {
+        const response = await fetch('/api/cart', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, productId, quantity })
+        });
+        const result = await response.json();
+        if (result.cart) {
+            applyCartState(result.cart);
+        }
+        if (!response.ok || !result.success) {
+            showToast(result.message || `Cart request failed with status ${response.status}.`, 'error');
+            return null;
+        }
+        return result;
+    } catch (error) {
+        console.error('Java cart request failed:', error);
+        showToast('Could not update your cart on the Java server.', 'error');
+        return null;
+    }
+}
+
+function getCartTotals() {
+    const calculatedSubtotal = state.cart.reduce(
+        (subtotal, item) => subtotal + item.product.price * item.quantity, 0
+    );
+    const subtotal = state.cartSummary ? state.cartSummary.subtotal : calculatedSubtotal;
+    const deliveryFee = state.cartSummary
+        ? state.cartSummary.deliveryFee
+        : (subtotal === 0 || subtotal >= 1000 ? 0 : 50);
+    const total = state.cartSummary ? state.cartSummary.total : subtotal + deliveryFee;
+    return { subtotal, deliveryFee, total };
+}
+
+async function addToCart(productId, quantity = 1) {
+    if (state.isBackendOnline) {
+        const result = await postCartAction('add', productId, quantity);
+        if (result) {
+            showToast(result.message, 'success');
+        }
+        return;
+    }
+
     const product = state.products.find(p => p.id === productId);
     if (!product) {
         showToast('Product not found.', 'error');
@@ -776,7 +949,15 @@ function addToCart(productId, quantity = 1) {
     updateCartUI();
 }
 
-function updateCartQuantity(productId, delta) {
+async function updateCartQuantity(productId, delta) {
+    if (state.isBackendOnline) {
+        const result = await postCartAction(delta > 0 ? 'increase' : 'decrease', productId);
+        if (result) {
+            showToast(result.message, 'success');
+        }
+        return;
+    }
+
     const item = state.cart.find(it => it.product.id === productId);
     if (!item) return;
 
@@ -792,14 +973,24 @@ function updateCartQuantity(productId, delta) {
     }
 
     item.quantity = newQty;
+    state.cartSummary = null;
     updateCartUI();
 }
 
-function removeFromCart(productId) {
+async function removeFromCart(productId) {
+    if (state.isBackendOnline) {
+        const result = await postCartAction('remove', productId);
+        if (result) {
+            showToast(result.message, 'info');
+        }
+        return;
+    }
+
     const idx = state.cart.findIndex(it => it.product.id === productId);
     if (idx !== -1) {
         const removed = state.cart[idx];
         state.cart.splice(idx, 1);
+        state.cartSummary = null;
         updateCartUI();
         showToast(`Removed ${removed.product.name} from cart.`, 'info');
     }
@@ -814,11 +1005,9 @@ function updateCartUI() {
     const totalEl = document.getElementById('cart-total');
 
     let totalItems = 0;
-    let subtotal = 0;
 
     state.cart.forEach(it => {
         totalItems += it.quantity;
-        subtotal += it.product.price * it.quantity;
     });
 
     countEl.textContent = totalItems;
@@ -835,6 +1024,9 @@ function updateCartUI() {
         subtotalEl.textContent = '₹0.00';
         deliveryEl.textContent = '₹0.00';
         totalEl.textContent = '₹0.00';
+        const deliveryPerk = document.getElementById('delivery-perk');
+        deliveryPerk.textContent = '🚚 Free delivery on orders above ₹1,000!';
+        deliveryPerk.style.color = 'var(--neutral-500)';
         return;
     }
 
@@ -865,12 +1057,11 @@ function updateCartUI() {
         container.appendChild(row);
     });
 
-    const deliveryFee = (subtotal === 0 || subtotal >= 1000) ? 0 : 50;
-    const grandTotal = subtotal + deliveryFee;
+    const { subtotal, deliveryFee, total } = getCartTotals();
 
     subtotalEl.textContent = `₹${subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     deliveryEl.textContent = deliveryFee === 0 ? 'FREE' : `₹${deliveryFee.toFixed(2)}`;
-    totalEl.textContent = `₹${grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    totalEl.textContent = `₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
     const deliveryPerk = document.getElementById('delivery-perk');
     if (subtotal >= 1000) {
@@ -916,10 +1107,7 @@ function handleProceedToCheckout() {
     document.getElementById('cart-overlay').classList.remove('active');
 
     // Calculate total
-    let subtotal = 0;
-    state.cart.forEach(it => subtotal += it.product.price * it.quantity);
-    const deliveryFee = (subtotal === 0 || subtotal >= 1000) ? 0 : 50;
-    const total = subtotal + deliveryFee;
+    const total = getCartTotals().total;
 
     document.getElementById('checkout-total-price').textContent = `₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     document.getElementById('checkout-modal').classList.add('active');
@@ -931,24 +1119,32 @@ function handleProceedToCheckout() {
 
 async function handleCheckoutSubmit(e) {
     e.preventDefault();
+    const form = e.currentTarget;
+    if (!form.reportValidity()) return;
 
-    // 9. Delivery Address Fields
     const fullName = document.getElementById('addr-fullname').value.trim();
     const door = document.getElementById('addr-door').value.trim();
+    const phone = document.getElementById('addr-phone').value.trim();
     const street = document.getElementById('addr-street').value.trim();
     const city = document.getElementById('addr-city').value.trim();
     const stateVal = document.getElementById('addr-state').value.trim();
     const pincode = document.getElementById('addr-pincode').value.trim();
 
-    if (!fullName || !door || !street || !city || !stateVal || !pincode) {
-        showToast('Please fill in all address fields.', 'error');
+    if (!fullName || !door || !street || !city || !stateVal || !/^\d{6}$/.test(pincode)) {
+        showToast('Please fill in every address field and enter a 6-digit pincode.', 'error');
+        return;
+    }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+        showToast('Enter a valid 10-digit Indian mobile number.', 'error');
         return;
     }
 
-    // 10. Payment Method & Validation
-    const selectedMethod = document.querySelector('input[name="payment-method"]:checked').value;
-    let paymentDetails = '';
-    let txnId = '';
+    const selectedPayment = document.querySelector('input[name="payment-method"]:checked');
+    if (!selectedPayment) {
+        showToast('Please choose a payment method.', 'error');
+        return;
+    }
+    const selectedMethod = selectedPayment.value;
 
     if (selectedMethod === 'UPI') {
         const upiId = document.getElementById('upi-id-input').value.trim();
@@ -956,79 +1152,115 @@ async function handleCheckoutSubmit(e) {
             showToast('Please enter a valid UPI ID containing "@" (e.g. user@okhdfcbank)', 'error');
             return;
         }
-        txnId = `UPI-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-        paymentDetails = `UPI (ID: ${upiId}) | Txn ID: ${txnId}`;
-    } else if (selectedMethod === 'CARD') {
-        const cardNum = document.getElementById('card-number-input').value.replace(/\s+/g, '');
-        const cardHolder = document.getElementById('card-holder-input').value.trim();
-        const exp = document.getElementById('card-exp-input').value.trim();
-        const cvv = document.getElementById('card-cvv-input').value.trim();
-
-        if (cardNum.length < 12 || !cardHolder || !exp || !cvv) {
-            showToast('Please provide valid card details (16-digit card, holder name, MM/YY, CVV).', 'error');
-            return;
-        }
-        const masked = '**** **** **** ' + cardNum.slice(-4);
-        txnId = `CARD-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-        paymentDetails = `Card (${masked}) | Holder: ${cardHolder} | Txn ID: ${txnId}`;
-    } else if (selectedMethod === 'COD') {
-        const codPin = Math.floor(1000 + Math.random() * 9000);
-        txnId = `COD-${Date.now().toString().slice(-6)}-${codPin}`;
-        paymentDetails = `Cash on Delivery | Pay at Doorstep | Verification PIN: ${codPin}`;
     }
 
-    // Compute totals
-    let subtotal = 0;
-    state.cart.forEach(it => subtotal += it.product.price * it.quantity);
-    const deliveryFee = (subtotal === 0 || subtotal >= 1000) ? 0 : 50;
-    const totalAmount = subtotal + deliveryFee;
+    const submitButton = document.getElementById('btn-confirm-order');
+    submitButton.disabled = true;
+    try {
+        let confirmation;
 
-    // Call Java backend checkout if online
-    if (state.isBackendOnline) {
-        try {
-            await fetch('/api/checkout', {
+        if (state.isBackendOnline) {
+            const requestBody = {
+                fullName,
+                doorNumber: door,
+                street,
+                city,
+                state: stateVal,
+                pincode,
+                phone,
+                paymentType: selectedMethod
+            };
+            if (selectedMethod === 'UPI') {
+                requestBody.upiId = document.getElementById('upi-id-input').value.trim();
+            }
+
+            const response = await fetch('/api/checkout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    fullName, doorNumber: door, street, city, state: stateVal, pincode,
-                    paymentType: selectedMethod,
-                    upiId: document.getElementById('upi-id-input').value.trim(),
-                    cardNumber: document.getElementById('card-number-input').value.trim(),
-                    cardHolder: document.getElementById('card-holder-input').value.trim()
-                })
+                body: JSON.stringify(requestBody)
             });
-        } catch (e) {
-            console.warn('Backend checkout call failed, proceeding with local confirmation:', e);
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || `Checkout failed with status ${response.status}.`);
+            }
+            if (!result.orderId || !Array.isArray(result.items) || !Number.isFinite(Number(result.totalAmount))) {
+                throw new Error('The Java server returned an incomplete order confirmation.');
+            }
+
+            confirmation = {
+                orderId: result.orderId,
+                items: result.items.map(item => ({
+                    product: {
+                        id: Number(item.productId),
+                        name: String(item.name),
+                        price: Number(item.price)
+                    },
+                    quantity: Number(item.quantity)
+                })),
+                address: result.deliveryAddress,
+                paymentMethod: selectedMethod === 'CARD'
+                    ? 'Card (demo)'
+                    : result.paymentMethod || selectedMethod,
+                paymentDetails: selectedMethod === 'CARD'
+                    ? 'Demo payment processed with dummy credentials; no real card data was collected.'
+                    : '',
+                totalAmount: Number(result.totalAmount)
+            };
+            if (result.cart) {
+                applyCartState(result.cart);
+            } else {
+                state.cart = [];
+                state.cartSummary = null;
+                updateCartUI();
+            }
+        } else {
+            const transactionId = `${selectedMethod}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
+            const paymentMethod = selectedMethod === 'CARD'
+                ? 'Card (demo)'
+                : selectedMethod === 'COD'
+                    ? 'Cash on Delivery'
+                    : 'UPI';
+            const paymentDetails = selectedMethod === 'CARD'
+                ? 'Demo payment processed with dummy credentials; no real card data was collected.'
+                : selectedMethod === 'COD'
+                    ? 'Pay at your doorstep.'
+                    : `UPI transaction: ${transactionId}`;
+
+            confirmation = {
+                orderId: `SW-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
+                items: state.cart.map(item => ({
+                    product: item.product,
+                    quantity: item.quantity
+                })),
+                address: `${fullName}\n${door}, ${street}\n${city}, ${stateVal} - ${pincode}\nPhone: ${phone}`,
+                paymentMethod,
+                paymentDetails,
+                totalAmount: getCartTotals().total
+            };
+
+            state.cart = [];
+            state.cartSummary = null;
+            updateCartUI();
         }
+
+        confirmation.items.forEach(item => {
+            const productId = item.product.id;
+            const catalogItem = state.products.find(product => product.id === productId);
+            if (catalogItem) {
+                catalogItem.stock = Math.max(0, catalogItem.stock - item.quantity);
+            }
+        });
+
+        displayOrderConfirmation(confirmation);
+        document.getElementById('checkout-modal').classList.remove('active');
+        renderProducts();
+        showToast('🎉 Order placed successfully!', 'success');
+    } catch (error) {
+        console.error('Checkout failed:', error);
+        showToast(error.message || 'Could not complete checkout. Please try again.', 'error');
+    } finally {
+        submitButton.disabled = false;
     }
-
-    // Reduce stock in local state
-    state.cart.forEach(it => {
-        const catalogItem = state.products.find(p => p.id === it.product.id);
-        if (catalogItem) {
-            catalogItem.stock -= it.quantity;
-        }
-    });
-
-    // 11. Order Confirmation Generation
-    const orderId = `SW-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-    displayOrderConfirmation({
-        orderId,
-        items: [...state.cart],
-        address: `${fullName}<br>${door}, ${street}<br>${city}, ${stateVal} - ${pincode}`,
-        paymentMethod: selectedMethod,
-        paymentDetails,
-        totalAmount
-    });
-
-    // Clear cart
-    state.cart = [];
-    updateCartUI();
-    renderProducts();
-
-    // Close checkout modal
-    document.getElementById('checkout-modal').classList.remove('active');
-    showToast('🎉 Order placed successfully!', 'success');
 }
 
 function displayOrderConfirmation(order) {
@@ -1036,23 +1268,38 @@ function displayOrderConfirmation(order) {
 
     const tbody = document.getElementById('conf-items-tbody');
     tbody.innerHTML = '';
-    order.items.forEach(it => {
+    order.items.forEach(item => {
         const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>${it.product.name}</td>
-            <td>${it.quantity}</td>
-            <td>₹${it.product.price.toLocaleString('en-IN')}</td>
-            <td><strong>₹${(it.product.price * it.quantity).toLocaleString('en-IN')}</strong></td>
-        `;
+        const values = [
+            item.product.name,
+            item.quantity,
+            `₹${item.product.price.toLocaleString('en-IN')}`,
+            `₹${(item.product.price * item.quantity).toLocaleString('en-IN')}`
+        ];
+        values.forEach((value, index) => {
+            const cell = document.createElement('td');
+            if (index === 3) {
+                const strong = document.createElement('strong');
+                strong.textContent = value;
+                cell.appendChild(strong);
+            } else {
+                cell.textContent = value;
+            }
+            tr.appendChild(cell);
+        });
         tbody.appendChild(tr);
     });
 
-    document.getElementById('conf-address-text').innerHTML = order.address;
-    document.getElementById('conf-payment-text').innerHTML = `
-        <strong>Payment Method:</strong> ${order.paymentMethod}<br>
-        <strong>Details:</strong> ${order.paymentDetails}<br>
-        <strong>Status:</strong> <span style="color:var(--accent-emerald); font-weight:700;">Order Confirmed Successfully</span>
-    `;
+    const addressEl = document.getElementById('conf-address-text');
+    addressEl.textContent = order.address;
+    addressEl.style.whiteSpace = 'pre-line';
+    const paymentEl = document.getElementById('conf-payment-text');
+    paymentEl.textContent = [
+        `Payment Method: ${order.paymentMethod}`,
+        order.paymentDetails,
+        'Status: Order confirmed successfully'
+    ].filter(Boolean).join('\n');
+    paymentEl.style.whiteSpace = 'pre-line';
     document.getElementById('conf-total-text').textContent = `₹${order.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
     document.getElementById('order-success-modal').classList.add('active');

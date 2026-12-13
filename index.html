@@ -18,29 +18,14 @@
     <!-- ================================================================= -->
     <header class="site-header" id="site-header">
         <div class="nav-container">
-            <a href="#home" class="logo" id="brand-logo">
-                <span class="logo-icon">🛍️</span>
-                <span class="logo-text">ShopWise<span class="gradient-text">AI</span></span>
-            </a>
-
-            <div class="search-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="global-search-input" placeholder="Search products, categories, or keywords..." autocomplete="off">
-                <button id="clear-search-btn" class="clear-btn" style="display:none;">✕</button>
-            </div>
-
-            <nav class="nav-links">
-                <a href="#home" class="nav-link active" id="nav-home">Home</a>
-                <a href="#products-section" class="nav-link" id="nav-products">Products</a>
-                <a href="#assistant-section" class="nav-link assistant-pill" id="nav-assistant">
-                    <span class="pulse-dot"></span> 🤖 AI Assistant
-                </a>
-                <button class="nav-btn oop-btn" id="open-oop-btn" title="View Java OOP Concepts">
-                    ☕ Java OOP Info
+            <nav class="nav-links" aria-label="Primary navigation">
+                <a href="#products-section" class="header-nav-btn" id="nav-products">Products</a>
+                <a href="#assistant-section" class="header-nav-btn" id="nav-assistant">Assistant</a>
+                <button type="button" class="header-nav-btn oop-btn" id="open-oop-btn" title="View Java OOP Concepts">
+                    Java OOP Info
                 </button>
-                <button class="nav-btn cart-btn" id="open-cart-btn" aria-label="View Shopping Cart">
-                    <span class="cart-icon">🛒</span>
-                    <span class="cart-label">Cart</span>
+                <button type="button" class="header-nav-btn cart-btn" id="open-cart-btn" aria-label="View Shopping Cart">
+                    Cart
                     <span class="cart-badge" id="cart-counter">0</span>
                 </button>
             </nav>
@@ -54,56 +39,48 @@
         <section class="hero-section" id="home">
             <div class="hero-container">
                 <div class="hero-content">
-                    <div class="hero-badge">
-                        <span class="sparkle">✨</span> Smart Personal Shopping Assistant & E-Commerce
-                    </div>
                     <h1 class="hero-title">
-                        Shop Smarter with <span class="gradient-text">ShopWise AI</span>
+                        Shop smarter. Buy better.
                     </h1>
-                    <p class="hero-description">
-                        Make informed buying decisions with our rule-based AI assistant. Get personalized match scores, instant <strong>BUY / WAIT / DON'T BUY</strong> recommendations, and discover <strong>better value alternatives</strong> that save you money.
-                    </p>
-                    <div class="hero-actions">
-                        <a href="#products-section" class="btn btn-primary" id="btn-start-shopping">
-                            Start Shopping 🛍️
-                        </a>
-                        <a href="#assistant-section" class="btn btn-secondary" id="btn-try-assistant">
-                            Ask AI Assistant 🤖
-                        </a>
-                    </div>
-                    <div class="hero-features-chips">
-                        <span class="chip">🎯 0-100% Match Scoring</span>
-                        <span class="chip">💡 Better Value Alternatives</span>
-                        <span class="chip">🔒 Safe OOP Validations</span>
-                        <span class="chip">⚡ Real-time Cart Management</span>
-                    </div>
-                </div>
-                <div class="hero-card-preview">
-                    <div class="ai-preview-card">
-                        <div class="preview-header">
-                            <span class="status-indicator"></span>
-                            <span>ShopWise AI Assistant Live</span>
+                    <form class="home-search-bar" id="home-search-form" autocomplete="off">
+                        <div class="home-search-product">
+                            <label for="global-search-input">Product</label>
+                            <input type="text" id="global-search-input" placeholder="Search product">
                         </div>
-                        <div class="preview-body">
-                            <div class="preview-user-query">
-                                <p><strong>Budget:</strong> ₹3,000 | <strong>Category:</strong> Gadgets</p>
-                                <p><strong>Purpose:</strong> Gym & Music | <strong>Preference:</strong> Wireless</p>
-                            </div>
-                            <div class="preview-ai-result">
-                                <div class="score-circle">
-                                    <span class="score-num">95%</span>
-                                    <span class="score-lbl">MATCH</span>
-                                </div>
-                                <div class="preview-ai-details">
-                                    <span class="decision-tag tag-buy">BUY RECOMMENDATION</span>
-                                    <h4>True Wireless Earbuds Pro</h4>
-                                    <p class="reason-text">Fits within ₹3,000 budget & 100% waterproof for gym workouts.</p>
-                                </div>
-                            </div>
-                            <div class="preview-alt-banner">
-                                <span>💡 <strong>Smart Saving:</strong> Save ₹500 vs. flagship models!</span>
+                        <div class="home-search-budget">
+                            <label for="home-budget-input">Budget</label>
+                            <div class="home-budget-field">
+                                <span>₹</span>
+                                <input type="number" id="home-budget-input" min="0" step="100" placeholder="Enter budget">
                             </div>
                         </div>
+                        <button type="submit" class="home-search-submit" aria-label="Search with ShopWise AI">
+                            Search
+                        </button>
+                        <button type="button" id="clear-search-btn" class="clear-btn" style="display:none;">✕</button>
+                    </form>
+                    <div class="decision-panel" id="home-decision-panel" aria-live="polite">
+                        <article class="decision-card decision-buy" data-decision="BUY">
+                            <div class="decision-card-heading">
+                                <span class="decision-dot"></span>
+                                <h2>BUY</h2>
+                            </div>
+                            <p>Strong match with your needs and budget.</p>
+                        </article>
+                        <article class="decision-card decision-wait" data-decision="WAIT">
+                            <div class="decision-card-heading">
+                                <span class="decision-dot"></span>
+                                <h2>WAIT</h2>
+                            </div>
+                            <p>A good option, but compare before deciding.</p>
+                        </article>
+                        <article class="decision-card decision-dont-buy" data-decision="DON'T BUY">
+                            <div class="decision-card-heading">
+                                <span class="decision-dot"></span>
+                                <h2>DON'T BUY</h2>
+                            </div>
+                            <p>Low match or significantly over budget.</p>
+                        </article>
                     </div>
                 </div>
             </div>
@@ -194,18 +171,11 @@
                             </div>
 
                             <div class="form-group">
-                                <label for="assistant-category">
-                                    <strong>2. Product Category</strong>
+                                <label for="assistant-product-query">
+                                    <strong>2. Product Search</strong>
                                 </label>
-                                <select id="assistant-category" class="custom-select">
-                                    <option value="">Any Category (Search All)</option>
-                                    <option value="Electronics">Electronics</option>
-                                    <option value="Gadgets">Gadgets</option>
-                                    <option value="Fashion">Fashion</option>
-                                    <option value="Home">Home</option>
-                                    <option value="Kitchen">Kitchen</option>
-                                    <option value="Essentials">Essentials</option>
-                                </select>
+                                <input type="text" id="assistant-product-query" class="custom-select"
+                                       placeholder="e.g. laptop, headphones, bottle">
                             </div>
 
                             <div class="form-group">
@@ -366,7 +336,7 @@
             </div>
 
             <div class="modal-body">
-                <form id="checkout-form" onsubmit="return false;">
+                <form id="checkout-form">
                     <!-- Step 1: Delivery Address Form -->
                     <div class="checkout-section">
                         <h4 class="checkout-section-title">
@@ -383,6 +353,12 @@
                             </div>
                         </div>
                         <div class="form-group">
+                            <label for="addr-phone">Phone Number *</label>
+                            <input type="tel" id="addr-phone" placeholder="10-digit mobile number" inputmode="numeric"
+                                   autocomplete="tel" pattern="[6-9][0-9]{9}" maxlength="10"
+                                   title="Enter a valid 10-digit Indian mobile number" required>
+                        </div>
+                        <div class="form-group">
                             <label for="addr-street">Street Address *</label>
                             <input type="text" id="addr-street" placeholder="e.g. MG Road, Near Central Park" required>
                         </div>
@@ -397,7 +373,8 @@
                             </div>
                             <div class="form-group flex-1">
                                 <label for="addr-pincode">Pincode *</label>
-                                <input type="text" id="addr-pincode" placeholder="e.g. 600001" maxlength="6" required>
+                                <input type="text" id="addr-pincode" placeholder="e.g. 600001" inputmode="numeric"
+                                       pattern="[0-9]{6}" maxlength="6" title="Enter a 6-digit pincode" required>
                             </div>
                         </div>
                     </div>
@@ -443,24 +420,13 @@
                             </div>
                         </div>
 
-                        <!-- Card Fields -->
+                        <!-- Card demo -->
                         <div class="payment-details-box" id="card-details-box" style="display:none;">
-                            <div class="form-group">
-                                <label for="card-number-input">Card Number *</label>
-                                <input type="text" id="card-number-input" placeholder="1234 5678 9012 3456" maxlength="19">
-                            </div>
-                            <div class="form-row">
-                                <div class="form-group flex-2">
-                                    <label for="card-holder-input">Cardholder Name *</label>
-                                    <input type="text" id="card-holder-input" placeholder="e.g. Ramesh Kumar">
-                                </div>
-                                <div class="form-group flex-1">
-                                    <label for="card-exp-input">Expiry *</label>
-                                    <input type="text" id="card-exp-input" placeholder="MM/YY" maxlength="5">
-                                </div>
-                                <div class="form-group flex-1">
-                                    <label for="card-cvv-input">CVV *</label>
-                                    <input type="password" id="card-cvv-input" placeholder="123" maxlength="4">
+                            <div class="cod-notice">
+                                <span class="notice-icon">ℹ️</span>
+                                <div>
+                                    <strong>Demo card payment only</strong>
+                                    <p>No real card number, expiry, or security code is collected, stored, or sent. The Java demo processes payment with built-in dummy credentials.</p>
                                 </div>
                             </div>
                         </div>
@@ -503,7 +469,7 @@
                 </div>
                 <h2 class="success-title">Order Confirmed Successfully</h2>
                 <p class="success-subtitle">Thank you for your purchase with ShopWise AI!</p>
-                <div class="order-id-badge" id="conf-order-id">Order ID: SW-20260917-8492</div>
+                <div class="order-id-badge" id="conf-order-id">Order ID: —</div>
             </div>
 
             <div class="success-body">
@@ -529,11 +495,11 @@
                 <div class="receipt-grid">
                     <div class="receipt-card">
                         <h5>📍 Delivery Address</h5>
-                        <p id="conf-address-text">Ramesh Kumar<br>42B, MG Road<br>Chennai, Tamil Nadu - 600001</p>
+                        <p id="conf-address-text">Your delivery address will appear here.</p>
                     </div>
                     <div class="receipt-card">
                         <h5>💳 Payment Method & Status</h5>
-                        <p id="conf-payment-text"><strong>Method:</strong> UPI<br><strong>Status:</strong> Completed (Txn: UPI-100234)</p>
+                        <p id="conf-payment-text">Payment details will appear here.</p>
                     </div>
                 </div>
 
@@ -583,20 +549,20 @@
             </div>
             <div class="modal-body oop-body">
                 <p class="oop-intro">
-                    This project is engineered in Java demonstrating the 4 core pillars of Object-Oriented Programming (OOP) required for college assessments:
+                    These examples describe the Java classes and methods implemented in this project:
                 </p>
 
                 <div class="oop-cards-grid">
                     <div class="oop-card">
                         <div class="oop-badge encap-badge">Encapsulation</div>
                         <h4>Data Hiding & Protection</h4>
-                        <p>All model classes (<code>Product</code>, <code>CartItem</code>, <code>ShoppingCart</code>, <code>Address</code>, <code>User</code>, <code>Recommendation</code>) use strictly <strong>private fields</strong> with public getters and setters, enforcing defensive copying and business logic validations (e.g., preventing negative quantities or stock over-allocation).</p>
+                        <p><code>Product</code>, <code>CartItem</code>, <code>ShoppingCart</code>, <code>Address</code>, <code>User</code>, <code>Recommendation</code>, and <code>Order</code> keep their data in private fields. <code>ShoppingCart.getItems()</code> and <code>Order.getItems()</code> return unmodifiable lists; <code>CartItem.setQuantity()</code> and <code>ShoppingCart</code>'s cart methods enforce quantity and stock rules.</p>
                     </div>
 
                     <div class="oop-card">
                         <div class="oop-badge abstract-badge">Abstraction</div>
                         <h4>Abstract Base Class</h4>
-                        <p>The <code>Payment</code> abstract class defines the fundamental contract with abstract methods <code>processPayment()</code>, <code>getPaymentMethodName()</code>, and <code>getPaymentSummary()</code> without revealing implementation nuances.</p>
+                        <p><code>Payment</code> is an abstract class that defines <code>processPayment()</code>, <code>getPaymentMethodName()</code>, and <code>getPaymentSummary()</code>. Checkout code can work with this common contract while each payment class supplies its own implementation.</p>
                     </div>
 
                     <div class="oop-card">
@@ -612,7 +578,7 @@
                     <div class="oop-card">
                         <div class="oop-badge poly-badge">Polymorphism</div>
                         <h4>Dynamic Method Dispatch</h4>
-                        <p>The <code>Order</code> class holds a polymorphic reference to the base class <code>Payment</code>. When checkout occurs, <code>payment.processPayment()</code> dynamically invokes the correct child implementation at runtime without hardcoded <code>if/else</code> checks.</p>
+                        <p><code>Order.payment</code> is declared as <code>Payment</code>. <code>Order.printConfirmation()</code> calls <code>getPaymentMethodName()</code> and <code>getPaymentSummary()</code> through that reference, so the actual payment object's overridden methods run at runtime. <code>Main.CheckoutApiHandler</code> also calls <code>processPayment()</code> through a <code>Payment</code> reference.</p>
                     </div>
                 </div>
 
@@ -646,7 +612,7 @@
         <div class="footer-container">
             <div class="footer-brand">
                 <span class="logo-icon">🛍️</span>
-                <strong>ShopWise AI</strong> — Personal AI-Powered Online Shopping Assistant
+                <strong>ShopWise AI</strong> — Personal Rule-Based Online Shopping Assistant
             </div>
             <p class="footer-copy">
                 Built with Java OOP Concepts (Encapsulation, Inheritance, Polymorphism, Abstraction) &amp; Modern Web Interface.

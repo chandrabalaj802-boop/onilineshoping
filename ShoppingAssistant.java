@@ -1,7 +1,9 @@
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * ShoppingAssistant.java
@@ -19,7 +21,7 @@ public class ShoppingAssistant {
     public List<Recommendation> recommend(
             List<Product> catalog,
             double budget,
-            String category,
+            String productQuery,
             String purpose,
             String preference
     ) {
@@ -28,11 +30,30 @@ public class ShoppingAssistant {
             return recommendations;
         }
 
-        String targetCat = category != null ? category.trim().toLowerCase() : "";
+        String query = productQuery != null ? productQuery.trim() : "";
+        Set<String> queryTokens = searchTokens(query);
+        boolean searchAll = queryTokens.isEmpty() || query.equalsIgnoreCase("all");
         String targetPurpose = purpose != null ? purpose.trim().toLowerCase() : "";
         String targetPref = preference != null ? preference.trim().toLowerCase() : "";
 
+        List<Product> matchingProducts = new ArrayList<>();
         for (Product product : catalog) {
+            if (searchAll || matchesProductQuery(product, queryTokens)) {
+                matchingProducts.add(product);
+            }
+        }
+
+        String targetCat = "";
+        if (!searchAll) {
+            for (Product product : catalog) {
+                if (searchTokens(product.getCategory()).equals(queryTokens)) {
+                    targetCat = product.getCategory().trim().toLowerCase();
+                    break;
+                }
+            }
+        }
+
+        for (Product product : matchingProducts) {
             int score = calculateMatchScore(product, budget, targetCat, targetPurpose, targetPref);
             String decision;
             String reason;
@@ -66,7 +87,7 @@ public class ShoppingAssistant {
             }
 
             // 6. Better Value Alternative Search
-            Product alternative = findBetterValueAlternative(catalog, product, budget, targetPurpose);
+            Product alternative = findBetterValueAlternative(matchingProducts, product, budget, targetPurpose);
             double savings = 0.0;
             if (alternative != null && alternative.getPrice() < product.getPrice()) {
                 savings = product.getPrice() - alternative.getPrice();
@@ -86,6 +107,45 @@ public class ShoppingAssistant {
         });
 
         return recommendations;
+    }
+
+    private boolean matchesProductQuery(Product product, Set<String> queryTokens) {
+        Set<String> productTokens = new HashSet<>();
+        addSearchTokens(productTokens, product.getName());
+        addSearchTokens(productTokens, product.getCategory());
+        addSearchTokens(productTokens, product.getPurposeTags());
+        addSearchTokens(productTokens, product.getPreferenceTags());
+        return productTokens.containsAll(queryTokens);
+    }
+
+    private Set<String> searchTokens(String text) {
+        Set<String> tokens = new HashSet<>();
+        addSearchTokens(tokens, text);
+        return tokens;
+    }
+
+    private void addSearchTokens(Set<String> tokens, String text) {
+        if (text == null) {
+            return;
+        }
+        for (String token : text.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+            if (!token.isEmpty()) {
+                tokens.add(normalizeSearchToken(token));
+            }
+        }
+    }
+
+    private String normalizeSearchToken(String token) {
+        if (token.length() > 4 && token.endsWith("ies")) {
+            return token.substring(0, token.length() - 3) + "y";
+        }
+        if (token.length() > 4 && token.matches(".*(ches|shes|xes|zes|sses)$")) {
+            return token.substring(0, token.length() - 2);
+        }
+        if (token.length() > 3 && token.endsWith("s") && !token.endsWith("ss")) {
+            return token.substring(0, token.length() - 1);
+        }
+        return token;
     }
 
     /**
